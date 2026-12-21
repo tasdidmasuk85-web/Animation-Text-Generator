@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Text Video Maker</title>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Hind+Siliguri:wght@500;700&family=Poppins:wght@800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0a1a;--panel:#15142b;--line:#2d2b55;--ink:#eeeaff;--mute:#9a97c4;--acc:#ffd60a;--acc2:#4cc9f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hind Siliguri",system-ui,sans-serif;line-height:1.5}
+header{padding:14px 18px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0}
+main{display:grid;grid-template-columns:minmax(300px,1fr) minmax(320px,1.3fr);gap:16px;padding:16px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+textarea{width:100%;height:240px;background:#0a0918;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:10px;font:14px/1.6 ui-monospace,Consolas,"Hind Siliguri",monospace;resize:vertical}
+label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+select{background:#0a0918;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
+button{font:inherit;font-weight:700;border:0;border-radius:6px;padding:9px 16px;cursor:pointer;color:#0b0a1a;background:var(--acc2)}
+button.rec{background:var(--acc)}
+button:disabled{opacity:.5}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+canvas{width:100%;height:auto;background:#000;border-radius:6px;display:block}
+#bar{height:6px;background:#0a0918;border-radius:3px;margin-top:10px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--acc)}
+#status{font-size:14px;color:var(--mute);margin-top:8px;min-height:21px}
+#out video{width:100%;border-radius:6px;margin-top:10px}
+#out a{display:inline-block;margin-top:8px;color:#0b0a1a;background:var(--acc);padding:9px 16px;border-radius:6px;font-weight:700;text-decoration:none}
+details{margin-top:10px;font-size:14px;color:var(--mute)}
+summary{cursor:pointer;color:var(--ink)}
+code{background:#0a0918;padding:1px 5px;border-radius:4px;color:var(--acc2)}
+td{padding:2px 10px 2px 0;vertical-align:top}
+</style>
+</head>
+<body>
+<header><h1>অটো টেক্সট ভিডিও মেকার</h1></header>
+<main>
+<section class="box">
+<p style="margin:0 0 8px;color:var(--mute);font-size:14px">প্রতি লাইনে একটা সিন লিখুন। অ্যানিমেশন, রং, সময় সব অটো হবে।</p>
+<textarea id="src" spellcheck="false" aria-label="Video script"></textarea>
+<div class="row">
+<label>সাইজ
+<select id="size">
+<option value="1280x720">YouTube 16:9</option>
+<option value="720x1280">Reels / TikTok 9:16</option>
+<option value="1080x1080">Square 1:1</option>
+</select></label>
+<label>ফন্ট
+<select id="font">
+<option value="poppins">মোটা (ইংরেজি + বাংলা)</option>
+<option value="anton">Impact (শুধু ইংরেজি ভালো)</option>
+<option value="hind">বাংলা বোল্ড</option>
+</select></label>
+<label>FPS
+<select id="fps"><option>30</option><option>24</option><option>60</option></select></label>
+</div>
+<div class="row"><button id="play">▶ Preview</button><button id="rec" class="rec">● ভিডিও বানাও (অটো)</button></div>
+<details>
+<summary>অ্যাডভান্সড (ইচ্ছা হলে)</summary>
+<p>নিজের মতো সাজাতে চাইলে লাইনে <code>লেখা | সেকেন্ড | অ্যানিমেশন | লেখার রং | ব্যাকগ্রাউন্ড | সাইজ</code> লিখুন।<br>অ্যানিমেশন: <code>slam rise wave blur flip glitch words type zoom fade up left</code><br>গ্রেডিয়েন্ট: <code>#ffd60a>#ff006e</code></p>
+</details>
+</section>
+<section class="box">
+<canvas id="cv" width="1280" height="720"></canvas>
+<div id="bar"><i id="fill"></i></div>
+<div id="status">লেখা দিয়ে ভিডিও বানাও চাপুন।</div>
+<div id="out"></div>
+</section>
+</main>
+<script>
+const SAMPLE = `Noor Communication
+দ্রুত ইন্টারনেট
+নির্ভরযোগ্য সেবা
+সবসময় আপনার পাশে
+ধন্যবাদ`;
+const $ = id => document.getElementById(id);
+const src = $('src'), cv = $('cv'), ctx = cv.getContext('2d');
+src.value = SAMPLE;
+const FONTS = {poppins:['"Poppins","Hind Siliguri",sans-serif',800], anton:['"Anton","Hind Siliguri",sans-serif',400], hind:['"Hind Siliguri","Noto Sans Bengali",sans-serif',700]};
+const fnt = sz => { const [f,w] = FONTS[$('font').value]; return `${w} ${sz}px ${f}`; };
+const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter('bn',{granularity:'grapheme'}) : null;
+const gr = s => seg ? Array.from(seg.segment(s), x => x.segment) : Array.from(s);
+const cl = (v,a=0,b=1) => Math.max(a, Math.min(b, v));
+const frac = x => x - Math.floor(x);
+const eo = t => 1 - Math.pow(1 - t, 3);
+const eb = t => 1 + 2.70158 * Math.pow(t-1,3) + 1.70158 * Math.pow(t-1,2);
+const bn = t => { const n=7.5625,d=2.75; if(t<1/d) return n*t*t; if(t<2/d) return n*(t-=1.5/d)*t+.75; if(t<2.5/d) return n*(t-=2.25/d)*t+.9375; return n*(t-=2.625/d)*t+.984375; };
+const hex = h => { h=h.replace('#','').trim(); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16)||0; return [n>>16&255,n>>8&255,n&255]; };
+const mix = (a,b,t) => a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+const rgb = (c,a=1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+const ANIMS=['slam','rise','wave','flip','glitch','words','blur'];
+const PAL=[['#ffffff','#3a0ca3>#7209b7'],['#ffd60a>#ff9e00','#0d1b2a>#1b4965'],['#ffffff>#48cae4','#03045e>#0077b6'],['#ffffff','#10002b>#240046'],['#ffffff>#ffafcc','#b5179e>#f72585'],['#0d1b2a','#ffd60a>#ff9e00'],['#ffffff>#b7e4c7','#1b4332>#2d6a4f']];
+function parse(){
+  const out = [];
+  const lines0 = src.value.split('\n').map(x=>x.trim()).filter(x=>x&&x[0]!=='#');
+  let ai = 0;
+  lines0.forEach((l, li) => {
+    let p;
+    if (l.includes('|')) p = l.split('|').map(s=>s.trim());
+    else {
+      const pal = PAL[ai % PAL.length];
+      const an = (li === lines0.length-1 && lines0.length > 1) ? 'blur' : ANIMS[ai % ANIMS.length];
+      p = [l, Math.min(5, Math.max(2.4, 1.6 + l.length*.07)).toFixed(1), an, pal[0], pal[1], ''];
+      ai++;
+    }
+    const col = (p[3]||'#ffffff').split('>').map(hex);
+    const bgc = (p[4]||'#0d1b2a').split('>').map(hex);
+    out.push({
+      text:(p[0]||'').replace(/\\n/g,'\n'), dur:Math.max(.8,parseFloat(p[1])||3), anim:(p[2]||'fade').toLowerCase(),
+      color: col.length>1 ? col : [col[0],col[0]],
+      bg: bgc.length>1 ? bgc : [bgc[0], mix(bgc[0],[0,0,0],.5)],
+      size: parseInt(p[5])||0
+    });
+  });
+  return out;
+}
+
+function drawBg(s,t){
+  const W=cv.width,H=cv.height,[a,b]=s.bg, ang=t*.15;
+  const g=ctx.createLinearGradient(W/2-Math.cos(ang)*W/2,H/2-Math.sin(ang)*H/2,W/2+Math.cos(ang)*W/2,H/2+Math.sin(ang)*H/2);
+  g.addColorStop(0,rgb(a)); g.addColorStop(1,rgb(b)); ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  const gl=mix(a,[255,255,255],.45);
+  for(let i=0;i<3;i++){
+    const x=W/2+Math.sin(t*.4+i*2.1)*W*.35, y=H/2+Math.cos(t*.33+i*1.7)*H*.3, r=Math.max(W,H)*.45;
+    const rg=ctx.createRadialGradient(x,y,0,x,y,r); rg.addColorStop(0,rgb(gl,.3)); rg.addColorStop(1,rgb(gl,0));
+    ctx.fillStyle=rg; ctx.fillRect(0,0,W,H);
+  }
+  const u=Math.min(W,H)/720;
+  for(let i=0;i<34;i++){
+    const h1=frac(Math.sin(i*12.9898)*43758.5453), h2=frac(Math.sin(i*78.233)*12543.17);
+    const x=h1*W+Math.sin(t+i)*14, y=H-((h2*H+t*(18+h1*40)*u)%H);
+    ctx.fillStyle=`rgba(255,255,255,${.12+h2*.22})`; ctx.beginPath(); ctx.arc(x,y,(1+h2*3)*u,0,7); ctx.fill();
+  }
+  const v=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.75);
+  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,.5)'); ctx.fillStyle=v; ctx.fillRect(0,0,W,H);
+}
+
+function layout(s){
+  const W=cv.width,H=cv.height,key=W+'x'+H+$('font').value;
+  if(s._k===key) return s._l;
+  const maxW=W*.88,maxH=H*.74;
+  const wrap = sz => { ctx.font=fnt(sz); const o=[]; s.text.split('\n').forEach(par=>{ let ln=''; par.split(' ').forEach(w=>{ const t=ln?ln+' '+w:w; if(ctx.measureText(t).width>maxW&&ln){o.push(ln);ln=w}else ln=t }); o.push(ln); }); return o; };
+  let size, lines;
+  if(s.size){ size=s.size*Math.min(W,H)/720; lines=wrap(size); }
+  else{
+    size=Math.min(H*.42,W*.34);
+    for(;;){ lines=wrap(size); ctx.font=fnt(size);
+      const fit=lines.length*size*1.15<=maxH && lines.every(l=>ctx.measureText(l).width<=maxW);
+      if(fit||size<24) break; size*=.94; }
+  }
+  ctx.font=fnt(size); let wi=0;
+  const L={size,lh:size*1.15,lines:lines.map(line=>{
+    const g=gr(line), xs=[0], word=[];
+    g.forEach((c,i)=>{ xs.push(ctx.measureText(g.slice(0,i+1).join('')).width); word.push(wi); if(c===' ') wi++; });
+    wi++;
+    return {g,xs,w:xs[g.length],word};
+  })};
+  L.n=L.lines.reduce((a,l)=>a+l.g.length,0);
+  s._k=key; s._l=L; return L;
+}
+
+function drawText(s,lt){
+  const L=layout(s),W=cv.width,H=cv.height,size=L.size,n=L.n,an=s.anim;
+  const out=cl((s.dur-lt)/.35), st=Math.min(.07,.9/Math.max(n,1)), top=-(L.lines.length-1)*L.lh/2;
+  let flash=0;
+  ctx.save(); ctx.translate(W/2,H/2);
+  const dr=1+lt/s.dur*.05; ctx.scale(dr,dr);
+  if(an==='slam'){
+    const sc=1+(1-eo(cl(lt/.3)))*2.4; ctx.scale(sc,sc);
+    if(lt>.3&&lt<1){ const a=(1-lt)/.7*size*.1; ctx.translate(Math.sin(lt*130)*a,Math.cos(lt*110)*a); }
+    flash=lt<.45?(1-lt/.45)*.55:0;
+  }
+  if(an==='zoom'){ const z=.5+.5*eo(cl(lt/1)); ctx.scale(z,z); }
+  ctx.font=fnt(size); ctx.textBaseline='middle'; ctx.textAlign='left';
+  ctx.shadowColor=rgb(s.color[0],.5); ctx.shadowBlur=size*.22;
+  let k=0;
+  L.lines.forEach((ln,li)=>{
+    const y=top+li*L.lh;
+    ln.g.forEach((ch,i)=>{
+      const idx=k++; if(ch===' ') return;
+      const x=-ln.w/2+ln.xs[i], cw=ln.xs[i+1]-ln.xs[i], f=n>1?idx/(n-1):0;
+      const cp=cl((lt-idx*st)/.6), p=eo(cl(lt/.9));
+      let a=out,dx=0,dy=0,sx=1,sy=1,rot=0,blur=0,split=0;
+      switch(an){
+        case 'rise': dy=(1-eb(cp))*size*1.25; break;
+        case 'wave': dy=-(1-bn(cp))*size*1.8; a*=cl(cp*5); break;
+        case 'blur': a*=cp; sx=sy=1.9-.9*eo(cp); blur=(1-eo(cp))*size*.18; break;
+        case 'flip': a*=cp; sx=Math.max(.02,Math.abs(Math.cos((1-eo(cp))*1.5))); dy=(1-eo(cp))*size*.4; break;
+        case 'glitch': { const j=lt<1&&Math.sin(lt*70+idx*2)>.55; if(j) dx=Math.sin(lt*97+idx)*size*.14; split=size*(.02+(Math.sin(lt*43)>.85?.07:0)); a*=lt<.15?(Math.sin(lt*200)>0?1:0):1; break; }
+        case 'words': { const c2=cl((lt-ln.word[i]*.22)/.5); a*=c2; dy=(1-eo(c2))*size*.6; break; }
+        case 'type': a*=idx<Math.ceil(n*cl(lt/(s.dur*.7)))?1:0; break;
+        case 'up': a*=p; dy=(1-p)*size*.8; break;
+        case 'left': a*=p; dx=-(1-p)*W*.4; break;
+        case 'slam': break;
+        default: a*=p;
+      }
+      if(a<=0.01) return;
+      ctx.save();
+      if(an==='rise'){ ctx.beginPath(); ctx.rect(-W,y-L.lh*.62,2*W,L.lh*1.24); ctx.clip(); }
+      ctx.globalAlpha=cl(a); ctx.translate(x+cw/2+dx,y+dy); ctx.rotate(rot); ctx.scale(sx,sy);
+      if(blur>.3) ctx.filter=`blur(${blur}px)`;
+      if(split){ ctx.shadowBlur=0; ctx.fillStyle='rgba(255,30,80,.8)'; ctx.fillText(ch,-cw/2-split,0); ctx.fillStyle='rgba(0,229,255,.8)'; ctx.fillText(ch,-cw/2+split,0); ctx.shadowBlur=size*.22; }
+      ctx.fillStyle=rgb(mix(s.color[0],s.color[1],f)); ctx.fillText(ch,-cw/2,0);
+      ctx.restore();
+    });
+  });
+  ctx.restore();
+  if(flash>0){ ctx.fillStyle=`rgba(255,255,255,${flash})`; ctx.fillRect(0,0,W,H); }
+}
+
+function frameAt(sc,t){
+  let acc=0,i=0; while(i<sc.length-1&&t>=acc+sc[i].dur){acc+=sc[i].dur;i++}
+  const s=sc[i], lt=Math.min(s.dur,t-acc);
+  if(i>0&&lt<.45){
+    const pv=sc[i-1]; drawBg(pv,pv.dur+lt);
+    ctx.save(); ctx.beginPath(); ctx.arc(cv.width/2,cv.height/2,eo(lt/.45)*Math.hypot(cv.width,cv.height)/2,0,7); ctx.clip(); drawBg(s,lt); ctx.restore();
+  } else drawBg(s,lt);
+  drawText(s,lt);
+}
+
+const total = sc => sc.reduce((a,s)=>a+s.dur,0);
+function applySize(){ const [w,h]=$('size').value.split('x').map(Number); cv.width=w; cv.height=h; }
+$('size').onchange=()=>{ applySize(); const sc=parse(); if(sc.length) frameAt(sc,.8); };
+$('font').onchange=()=>{ const sc=parse(); if(sc.length) frameAt(sc,.8); };
+
+let busy=false;
+function run(sc,done,fps){
+  const D=total(sc),t0=performance.now(); let last=-1;
+  const step=now=>{
+    const t=(now-t0)/1000;
+    if(t>=D){ frameAt(sc,D); $('fill').style.width='100%'; done(); return; }
+    if(t-last>=1/fps-.002){ frameAt(sc,t); last=t; }
+    $('fill').style.width=(t/D*100)+'%';
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+async function prep(){
+  const sc=parse();
+  if(!sc.length){ $('status').textContent='কমপক্ষে একটা সিন লিখুন।'; return null; }
+  try{ await Promise.all(['800 40px "Poppins"','400 40px "Anton"','700 40px "Hind Siliguri"'].map(f=>document.fonts.load(f,'Aআ'))); }catch(e){}
+  return sc;
+}
+const lock = v => { busy=v; $('play').disabled=$('rec').disabled=v; };
+$('play').onclick=async()=>{
+  if(busy) return; const sc=await prep(); if(!sc) return;
+  lock(true); $('status').textContent='Preview চলছে...';
+  run(sc,()=>{ lock(false); $('status').textContent='Preview শেষ।'; },30);
+};
+$('rec').onclick=async()=>{
+  if(busy) return; const sc=await prep(); if(!sc) return;
+  const fps=+$('fps').value;
+  const mime=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
+  if(!mime){ $('status').textContent='এই ব্রাউজারে ভিডিও রেকর্ডিং চলে না। Chrome ব্যবহার করুন।'; return; }
+  lock(true); $('out').innerHTML=''; $('status').textContent='ভিডিও রেকর্ড হচ্ছে, ট্যাব বন্ধ করবেন না...';
+  const rec=new MediaRecorder(cv.captureStream(fps),{mimeType:mime,videoBitsPerSecond:10e6}), chunks=[];
+  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  rec.onstop=()=>{
+    const ext=mime.startsWith('video/mp4')?'mp4':'webm', url=URL.createObjectURL(new Blob(chunks,{type:mime.split(';')[0]}));
+    $('out').innerHTML=`<video src="${url}" controls playsinline></video><br><a href="${url}" download="text-video.${ext}">ভিডিও ডাউনলোড (.${ext})</a>`;
+    $('status').textContent='ভিডিও তৈরি!'; lock(false);
+  };
+  frameAt(sc,0); rec.start();
+  run(sc,()=>setTimeout(()=>rec.stop(),150),fps);
+};
+document.fonts.ready.then(()=>{ applySize(); const sc=parse(); if(sc.length) frameAt(sc,.8); });
+</script>
+</body>
+</html>
